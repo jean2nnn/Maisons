@@ -11,4 +11,14 @@
 //   appId: "..."
 // };
 
-window.CONFIG_FIREBASE = null;
+window.CONFIG_FIREBASE = {
+  apiKey: "AIzaSyByax6pAehACMAcqKzAkQUnT6HXBIEiesg",
+  authDomain: "maisons-3e828.firebaseapp.com",
+  projectId: "maisons-3e828",
+  storageBucket: "maisons-3e828.firebasestorage.app",
+  messagingSenderId: "346964709130",
+  appId: "1:346964709130:web:a209bad62d93c6dd6a34f3"
+};
+
+// Initialize Firebase
+const app = initializeApp(firebaseConfig);;
