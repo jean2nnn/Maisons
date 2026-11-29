@@ -19,6 +19,3 @@ window.CONFIG_FIREBASE = {
   messagingSenderId: "346964709130",
   appId: "1:346964709130:web:a209bad62d93c6dd6a34f3"
 };
-
-// Initialize Firebase
-const app = initializeApp(firebaseConfig);;
