@@ -298,6 +298,18 @@ function lienPartage() {
   const code = lire("tm.code");
   return partage && code ? base + "#f=" + code : base;
 }
+async function copierLien(lien) {
+  try { await navigator.clipboard.writeText(lien); toast("Lien copié"); } catch (e) { prompt("Copiez ce lien :", lien); }
+}
+// Firefox (et les navigateurs intégrés à d'autres applis) installent mal l'appli sur Android
+function avisChrome() {
+  const ua = navigator.userAgent;
+  if (!/Android/.test(ua) || !/Firefox\/|; wv\)/.test(ua) || matchMedia("(display-mode: standalone)").matches) return null;
+  return h("div", { class: "tache", style: "display:block;padding:14px" },
+    h("b", null, "Pour installer l'appli, ouvrez-la dans Chrome"),
+    h("p", null, "Copiez le lien, collez-le dans la barre d'adresse de Chrome, puis menu ⋮ → « Installer l'application »."),
+    h("button", { class: "principal large", onclick: () => copierLien(lienPartage()) }, "📋 Copier le lien"));
+}
 function dessinerQR(canvas, texte) {
   const m = window.matriceQR(texte), n = m.length, marge = 4, px = 8;
   canvas.width = canvas.height = (n + 2 * marge) * px;
@@ -317,9 +329,7 @@ function fenetrePartage() {
       : "⚠️ Le partage en ligne n'est pas encore activé : chaque téléphone aura ses propres données."),
     canvas,
     h("div", { class: "ligne" },
-      h("button", { onclick: async () => {
-        try { await navigator.clipboard.writeText(lien); toast("Lien copié"); } catch (e) { prompt("Copiez ce lien :", lien); }
-      } }, "📋 Copier le lien"),
+      h("button", { onclick: () => copierLien(lien) }, "📋 Copier le lien"),
       navigator.share && h("button", { onclick: () => navigator.share({ title: "Nos maisons", url: lien }).catch(() => {}) }, "📤 Envoyer")),
     h("p", { style: "font-size:.9em" }, "Après le scan : sur Android (Chrome), menu ⋮ puis « Installer l'application ». Sur iPhone (Safari), bouton Partager puis « Sur l'écran d'accueil »."),
     h("label", null, "Mon prénom sur cet appareil (proposé quand je coche)"), prenom,
@@ -357,6 +367,7 @@ function rendre() {
     montrer(app, 
       h("header", null, h("h1", null, "Nos maisons"), h("button", { onclick: fenetrePartage }, "📱 Partager")),
       invite && h("button", { class: "principal large", onclick: () => { invite.prompt(); invite = null; rendre(); } }, "⬇️ Installer l'application"),
+      avisChrome(),
       h("div", { class: "bulles" },
         ...maisons().map(x => {
           const nb = tachesDe(x.id).filter(t => t.type === "ponctuelle" && !histoDe(t).length).length;
