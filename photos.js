@@ -34,6 +34,19 @@ function compresser(canvas) {
   return url;
 }
 
+// Réduit une photo sans l'ouvrir dans l'éditeur (ajout de plusieurs photos d'un coup)
+async function reduire(fichier) {
+  const url = URL.createObjectURL(fichier);
+  try {
+    const img = await charger(url);
+    const e = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * e); c.height = Math.round(img.naturalHeight * e);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    return compresser(c);
+  } finally { URL.revokeObjectURL(url); }
+}
+
 function fermer() { document.querySelectorAll(".plein").forEach(e => e.remove()); }
 
 // source : fichier (appareil photo / galerie) ou image déjà enregistrée
@@ -139,7 +152,7 @@ function voir(data, actions) {
 }
 
 window.PHOTOS = {
-  annoter, voir, fermer,
+  annoter, voir, fermer, reduire,
   lire: id => operation("readonly", s => s.get(id)),
   ecrire: (id, data) => operation("readwrite", s => s.put(data, id)),
   effacer: id => operation("readwrite", s => s.delete(id))

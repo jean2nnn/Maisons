@@ -17,11 +17,11 @@ function h(balise, attrs, ...enfants) {
 }
 
 // ---------- données ----------
-const D = { maisons: {}, taches: {} };
+const D = { maisons: {}, taches: {}, personnes: {} };
 const CLE_LOCALE = "tm.local";
 try { Object.assign(D, JSON.parse(lire(CLE_LOCALE) || "{}")); } catch (e) {}
 const partage = !!window.CONFIG_FIREBASE;
-if (partage) { D.maisons = {}; D.taches = {}; }
+if (partage) { D.maisons = {}; D.taches = {}; D.personnes = {}; }
 
 // Stockage « local ». synchro.js le remplace quand le partage en ligne est actif.
 const sauver = () => ecrire(CLE_LOCALE, JSON.stringify(D));
@@ -59,14 +59,8 @@ const maisons = () => Object.entries(D.maisons).map(([id, m]) => ({ id, ...m }))
 const tachesDe = mid => Object.entries(D.taches).map(([id, t]) => ({ id, ...t })).filter(t => t.maisonId === mid);
 const histoDe = t => Object.entries(t.historique || {}).map(([cle, v]) => ({ cle, ...v })).sort((a, b) => b.le - a.le);
 const moi = () => lire("tm.moi") || "";
-function personnes() {
-  const noms = new Set(moi() ? [moi()] : []);
-  for (const t of Object.values(D.taches)) {
-    if (t.responsable) noms.add(t.responsable);
-    for (const e of Object.values(t.historique || {})) noms.add(e.par);
-  }
-  return [...noms].sort((a, b) => a.localeCompare(b, "fr"));
-}
+const listePersonnes = () => Object.entries(D.personnes || {}).map(([id, p]) => ({ id, ...p })).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+const personnes = () => listePersonnes().map(p => p.nom);
 const jourLocal = ms => { const d = new Date(ms); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 function quand(ms) {
   const minuit = x => new Date(x).setHours(0, 0, 0, 0);
@@ -78,8 +72,10 @@ function quand(ms) {
 }
 
 // ---------- feuilles (fenêtres du bas) ----------
-function fermer() { $("feuilles").replaceChildren(); }
+let surMaj = null;   // redessine la fenêtre ouverte quand les données changent
+function fermer() { surMaj = null; $("feuilles").replaceChildren(); }
 function feuille(titre, ...contenu) {
+  surMaj = null;
   const boite = h("div", { class: "feuille", role: "dialog", "aria-label": titre },
     h("div", { class: "titre" }, h("h2", null, titre), h("button", { onclick: fermer, "aria-label": "Fermer" }, "✕")),
     ...contenu);
@@ -101,14 +97,46 @@ function choixPersonne(initial, facultatif) {
   let choisi = initial || "";
   const noms = personnes();
   if (choisi && !noms.includes(choisi)) noms.push(choisi);
+  const memo = h("button", { type: "button", hidden: "", onclick: () => {
+    const v = champ.value.trim();
+    magasin.creer("personnes", nouvelId(), { nom: v, creeLe: Date.now() });
+    noms.push(v); noms.sort((a, b) => a.localeCompare(b, "fr")); choisi = v; champ.value = ""; dessiner();
+  } });
   function dessiner() {
     puces.replaceChildren(...(facultatif ? [""] : []).concat(noms).map(n =>
       h("button", { type: "button", class: !champ.value.trim() && n === choisi ? "choisie" : null,
         onclick: () => { choisi = n; champ.value = ""; dessiner(); } }, n || "Personne pour l'instant")));
+    const v = champ.value.trim();
+    memo.hidden = !v || noms.some(n => n.toLowerCase() === v.toLowerCase());
+    memo.textContent = "＋ Ajouter « " + v + " » à la liste";
   }
   champ.addEventListener("input", dessiner);
   dessiner();
-  return { noeud: h("div", null, puces, champ), valeur: () => champ.value.trim() || choisi };
+  return { noeud: h("div", null, puces, champ, memo), valeur: () => champ.value.trim() || choisi };
+}
+
+// ---------- liste des personnes ----------
+function gererPersonnes() {
+  const champ = h("input", { placeholder: "Prénom à ajouter", autocapitalize: "words", maxlength: 30 });
+  const liste = h("div");
+  function ajouter() {
+    const v = champ.value.trim(); if (!v) return champ.focus();
+    if (personnes().some(n => n.toLowerCase() === v.toLowerCase())) { toast(v + " est déjà dans la liste"); return; }
+    magasin.creer("personnes", nouvelId(), { nom: v, creeLe: Date.now() });
+    champ.value = ""; champ.focus();
+  }
+  champ.addEventListener("keydown", e => { if (e.key === "Enter") ajouter(); });
+  function dessiner() {
+    const l = listePersonnes();
+    montrer(liste, ...(l.length ? l.map(p => h("div", { class: "histo" }, h("div", null, p.nom),
+      h("button", { "aria-label": "Retirer " + p.nom, onclick: () => {
+        if (confirm("Retirer " + p.nom + " de la liste ? (Les tâches déjà attribuées ne changent pas.)")) magasin.supprimer([["personnes", p.id]]);
+      } }, "✕"))) : [h("p", { class: "vide" }, "Aucune personne pour le moment.")]));
+  }
+  feuille("Personnes de la famille", h("p", null, "Ces prénoms sont proposés pour attribuer et cocher les tâches."),
+    liste, h("label", null, "Ajouter quelqu'un"), champ,
+    h("button", { class: "principal large", onclick: ajouter }, "+ Ajouter"));
+  surMaj = dessiner; dessiner();
 }
 
 // ---------- maisons ----------
@@ -155,13 +183,23 @@ async function lirePhoto(pid) {
   try { const d = await magasin.lirePhoto(pid); if (d) memoire.set(pid, d); return d; }
   catch (e) { return null; }
 }
-function boutonsPhoto(recevoir) {
+function boutonsPhoto(recevoir, fin) {
+  const termine = () => fin && fin();
+  async function traiter(fichiers) {
+    if (fichiers.length === 1) { window.PHOTOS.annoter(fichiers[0], async data => { await recevoir(data); termine(); }); return; }
+    // plusieurs photos : ajoutées telles quelles (on peut les annoter ensuite, une par une)
+    toast("Ajout de " + fichiers.length + " photos…");
+    let echecs = 0;
+    for (const f of fichiers) { try { await recevoir(await window.PHOTOS.reduire(f)); } catch (e) { echecs++; } }
+    termine();
+    toast(echecs ? echecs + " photo(s) illisible(s)" : fichiers.length + " photos ajoutées");
+  }
   const entree = (texte, appareil) => {
-    const champ = h("input", { type: "file", accept: "image/*", capture: appareil ? "environment" : null, hidden: "", "data-source": appareil ? "appareil" : "galerie",
-      onchange: () => { const f = champ.files[0]; champ.value = ""; if (f) window.PHOTOS.annoter(f, recevoir); } });
+    const champ = h("input", { type: "file", accept: "image/*", capture: appareil ? "environment" : null, multiple: appareil ? null : "", hidden: "", "data-source": appareil ? "appareil" : "galerie",
+      onchange: () => { const f = [...champ.files]; champ.value = ""; if (f.length) traiter(f); } });
     return [h("button", { type: "button", onclick: () => champ.click() }, texte), champ];
   };
-  return h("div", { class: "ligne" }, ...entree("📷 Prendre une photo", true), ...entree("🖼 Galerie", false));
+  return h("div", { class: "ligne" }, ...entree("📷 Prendre une photo", true), ...entree("🖼 Galerie (plusieurs)", false));
 }
 function vignette(data, action) {
   return h("button", { type: "button", "aria-label": "Voir la photo", onclick: action }, h("img", { src: data, alt: "" }));
@@ -213,7 +251,7 @@ function formTache(maisonId, t) {
     h("label", null, "Responsable (peut être choisi plus tard)"), resp.noeud,
     h("label", null, "Précisions"), details,
     !t && h("label", null, "Photos (facultatif, vous pouvez dessiner dessus)"), !t && apercu,
-    !t && boutonsPhoto(data => { nouvelles.push(data); montrerApercu(); }),
+    !t && boutonsPhoto(data => { nouvelles.push(data); }, montrerApercu),
     h("button", { class: "principal large", onclick: () => {
       const v = titre.value.trim(); if (!v) return titre.focus();
       const champs = { titre: v, type, responsable: resp.valeur(), details: details.value.trim() };
@@ -257,7 +295,7 @@ function ficheTache(id) {
     h("p", null, (t.type === "courante" ? "🔁 Tâche régulière" : "📌 Tâche unique") + " · Responsable : " + (t.responsable || "à définir")),
     t.details && h("p", { style: "white-space:pre-wrap" }, t.details),
     h("label", null, "Photos"), galerie(t),
-    boutonsPhoto(async data => { await ajouterPhoto(id, data); ficheTache(id); }),
+    boutonsPhoto(data => ajouterPhoto(id, data), () => ficheTache(id)),
     h("button", { class: "principal large", onclick: () => cocher(t) }, "✓ Noter comme fait"),
     h("div", { class: "ligne" },
       h("button", { onclick: () => formTache(t.maisonId, t) }, "✏️ Modifier"),
@@ -345,7 +383,8 @@ function rejoindre() {
 
 // ---------- écrans ----------
 const montrer = (zone, ...c) => zone.replaceChildren(...c.filter(Boolean));
-function rendre() {
+function rendre() { dessinerEcran(); if (surMaj) surMaj(); }
+function dessinerEcran() {
   const app = $("app");
   if (partage && !lire("tm.code")) {
     montrer(app, h("header", null, h("h1", null, "Nos maisons")),
@@ -365,7 +404,7 @@ function rendre() {
   const ouvert = !!app.querySelector("details[open]");
   if (!m) {
     montrer(app, 
-      h("header", null, h("h1", null, "Nos maisons"), h("button", { onclick: fenetrePartage }, "📱 Partager")),
+      h("header", null, h("h1", null, "Nos maisons"), h("button", { "aria-label": "Personnes de la famille", onclick: gererPersonnes }, "👥"), h("button", { onclick: fenetrePartage }, "📱 Partager")),
       invite && h("button", { class: "principal large", onclick: () => { invite.prompt(); invite = null; rendre(); } }, "⬇️ Installer l'application"),
       avisChrome(),
       h("div", { class: "bulles" },

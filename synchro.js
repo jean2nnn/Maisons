@@ -58,7 +58,7 @@ async function demarrer() {
     }
   } catch (e) { console.error(e); }
 
-  for (const c of ["maisons", "taches"]) {
+  for (const c of ["maisons", "taches", "personnes"]) {
     F.onSnapshot(F.collection(db, "familles", code, c), { includeMetadataChanges: true }, snap => {
       const nouveau = {};
       snap.forEach(d => { nouveau[d.id] = d.data(); });
