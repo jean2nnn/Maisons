@@ -115,6 +115,46 @@ function choixPersonne(initial, facultatif) {
   return { noeud: h("div", null, puces, champ, memo), valeur: () => champ.value.trim() || choisi };
 }
 
+// Choix de plusieurs personnes (responsables d'une tâche) : boutons à activer + champ libre
+const resps = t => Array.isArray(t.responsables) ? t.responsables : (t.responsable ? [t.responsable] : []);
+function choixPlusieurs(initial) {
+  const champ = h("input", { placeholder: "Autre prénom…", autocapitalize: "words", maxlength: 30 });
+  const puces = h("div", { class: "puces" });
+  const choisis = [...initial];
+  const noms = personnes();
+  for (const n of choisis) if (!noms.includes(n)) noms.push(n);
+  const pas = (v, liste) => !v || liste.some(n => n.toLowerCase() === v.toLowerCase());
+  const ajout = h("button", { type: "button", hidden: "", onclick: () => {
+    const v = champ.value.trim();
+    if (!noms.includes(v)) noms.push(v);
+    if (!choisis.includes(v)) choisis.push(v);
+    champ.value = ""; dessiner();
+  } });
+  const memo = h("button", { type: "button", hidden: "", onclick: () => {
+    const v = champ.value.trim();
+    magasin.creer("personnes", nouvelId(), { nom: v, creeLe: Date.now() });
+    if (!noms.includes(v)) noms.push(v);
+    noms.sort((a, b) => a.localeCompare(b, "fr"));
+    if (!choisis.includes(v)) choisis.push(v);
+    champ.value = ""; dessiner();
+  } });
+  function dessiner() {
+    puces.replaceChildren(...noms.map(n =>
+      h("button", { type: "button", "aria-pressed": String(choisis.includes(n)), class: choisis.includes(n) ? "choisie" : null,
+        onclick: () => { const i = choisis.indexOf(n); if (i >= 0) choisis.splice(i, 1); else choisis.push(n); dessiner(); } },
+        (choisis.includes(n) ? "✓ " : "") + n)));
+    const v = champ.value.trim();
+    ajout.hidden = pas(v, choisis); ajout.textContent = "＋ Ajouter « " + v + " » aux responsables";
+    memo.hidden = pas(v, noms); memo.textContent = "＋ Ajouter « " + v + " » à la liste de la famille";
+  }
+  champ.addEventListener("input", dessiner);
+  dessiner();
+  return {
+    noeud: h("div", null, puces, champ, ajout, memo),
+    valeur: () => { const v = champ.value.trim(); return v && !choisis.some(n => n.toLowerCase() === v.toLowerCase()) ? choisis.concat(v) : choisis.slice(); }
+  };
+}
+
 // ---------- liste des personnes ----------
 function gererPersonnes() {
   const champ = h("input", { placeholder: "Prénom à ajouter", autocapitalize: "words", maxlength: 30 });
@@ -235,7 +275,7 @@ function formTache(maisonId, t) {
   let type = t ? t.type : onglet;
   const titre = h("input", { value: t ? t.titre : "", placeholder: "Ex : Remplir le stock de bois", maxlength: 80 });
   const details = h("textarea", { rows: 2, placeholder: "Facultatif", maxlength: 500 }); details.value = t ? t.details || "" : "";
-  const resp = choixPersonne(t ? t.responsable : "", true);
+  const resp = choixPlusieurs(t ? resps(t) : []);
   const zone = h("div", { class: "puces" });
   function dessiner() {
     zone.replaceChildren(...[["courante", "🔁 Régulière"], ["ponctuelle", "📌 Une seule fois"]].map(([v, txt]) =>
@@ -248,13 +288,13 @@ function formTache(maisonId, t) {
     window.PHOTOS.voir(data, [["🗑 Retirer", () => { nouvelles.splice(i, 1); montrerApercu(); }]]))));
   feuille(t ? "Modifier la tâche" : "Nouvelle tâche",
     h("label", null, "Quoi ?"), titre, h("label", null, "Type"), zone,
-    h("label", null, "Responsable (peut être choisi plus tard)"), resp.noeud,
+    h("label", null, "Responsable(s) (un ou plusieurs, peut être choisi plus tard)"), resp.noeud,
     h("label", null, "Précisions"), details,
     !t && h("label", null, "Photos (facultatif, vous pouvez dessiner dessus)"), !t && apercu,
     !t && boutonsPhoto(data => { nouvelles.push(data); }, montrerApercu),
     h("button", { class: "principal large", onclick: () => {
       const v = titre.value.trim(); if (!v) return titre.focus();
-      const champs = { titre: v, type, responsable: resp.valeur(), details: details.value.trim() };
+      const champs = { titre: v, type, responsables: resp.valeur(), responsable: "", details: details.value.trim() };
       fermer(); onglet = type;
       if (t) magasin.modifier("taches", t.id, champs);
       else {
@@ -268,7 +308,7 @@ function formTache(maisonId, t) {
 }
 
 function cocher(t) {
-  const qui = choixPersonne(moi() || t.responsable, false);
+  const qui = choixPersonne(moi() || resps(t)[0], false);
   const date = h("input", { type: "date", value: jourLocal(Date.now()), max: jourLocal(Date.now()) });
   const com = h("textarea", { rows: 2, placeholder: "Ex : il ne reste que 2 sacs d'allume-feu", maxlength: 500 });
   const erreur = h("div", { style: "color:#a52714" });
@@ -292,7 +332,7 @@ function ficheTache(id) {
   const t = { id, ...D.taches[id] };
   const histo = histoDe(t);
   feuille(t.titre,
-    h("p", null, (t.type === "courante" ? "🔁 Tâche régulière" : "📌 Tâche unique") + " · Responsable : " + (t.responsable || "à définir")),
+    h("p", null, (t.type === "courante" ? "🔁 Tâche régulière" : "📌 Tâche unique") + " · Responsable(s) : " + (resps(t).join(", ") || "à définir")),
     t.details && h("p", { style: "white-space:pre-wrap" }, t.details),
     h("label", null, "Photos"), galerie(t),
     boutonsPhoto(data => ajouterPhoto(id, data), () => ficheTache(id)),
@@ -323,7 +363,7 @@ function carte(t) {
               : t.type === "courante" && h("small", null, "Pas encore faite"),
       dernier && dernier.commentaire && h("small", null, "💬 " + dernier.commentaire),
       photosDe(t).length > 0 && h("span", { class: "etiquette" }, "📷 " + photosDe(t).length),
-      !faite && t.responsable && h("span", { class: "etiquette" }, "👤 " + t.responsable)));
+      !faite && resps(t).length > 0 && h("span", { class: "etiquette" }, "👤 " + resps(t).join(", "))));
 }
 
 // ---------- partage / installation ----------
