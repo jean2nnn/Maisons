@@ -187,18 +187,35 @@ function formMaison(m) {
   let couleur = m ? m.couleur : COULEURS[maisons().length % COULEURS.length];
   const nom = h("input", { value: m ? m.nom : "", placeholder: "Ex : Chalet, Mas, Cabanon…", maxlength: 40 });
   const zoneE = h("div", { class: "puces" }), zoneC = h("div", { class: "puces" });
+  let photo = m && m.photo || "";
+  const apercu = h("div", { class: "apercu-maison" });
+  const retirer = h("button", { type: "button", onclick: () => { photo = ""; dessiner(); } }, "Retirer la photo");
+  const entree = (texte, appareil) => {
+    const champ = h("input", { type: "file", accept: "image/*", capture: appareil ? "environment" : null, hidden: "",
+      onchange: async () => {
+        const f = champ.files[0]; champ.value = ""; if (!f) return;
+        try { photo = await window.PHOTOS.carree(f, 400); dessiner(); } catch (e) { toast("Cette image ne peut pas être lue."); }
+      } });
+    return [h("button", { type: "button", onclick: () => champ.click() }, texte), champ];
+  };
   function dessiner() {
+    apercu.style.backgroundImage = photo ? 'url("' + photo + '")' : "none";
+    apercu.textContent = photo ? "" : emoji;
+    retirer.hidden = !photo;
     zoneE.replaceChildren(...EMOJIS.map(x => h("button", { class: x === emoji ? "choisie" : null, onclick: () => { emoji = x; dessiner(); } }, x)));
     zoneC.replaceChildren(...COULEURS.map(x => h("button", { style: "background:" + x + ";width:44px;color:#fff", "aria-label": "Couleur " + x, onclick: () => { couleur = x; dessiner(); } }, x === couleur ? "✓" : "")));
   }
   dessiner();
   feuille(m ? "Modifier la maison" : "Nouvelle maison",
-    h("label", null, "Nom"), nom, h("label", null, "Dessin"), zoneE, h("label", null, "Couleur"), zoneC,
+    h("label", null, "Nom"), nom,
+    h("label", null, "Photo de la maison (facultatif, remplace le dessin sur la bulle)"), apercu,
+    h("div", { class: "ligne" }, ...entree("📷 Prendre", true), ...entree("🖼 Galerie", false)), retirer,
+    h("label", null, "Dessin"), zoneE, h("label", null, "Couleur"), zoneC,
     h("button", { class: "principal large", onclick: () => {
       const v = nom.value.trim(); if (!v) return nom.focus();
       fermer();
-      if (m) magasin.modifier("maisons", m.id, { nom: v, emoji, couleur });
-      else magasin.creer("maisons", nouvelId(), { nom: v, emoji, couleur, creeLe: Date.now() });
+      if (m) magasin.modifier("maisons", m.id, { nom: v, emoji, couleur, photo });
+      else magasin.creer("maisons", nouvelId(), { nom: v, emoji, couleur, photo, creeLe: Date.now() });
     } }, "Enregistrer"),
     m && h("button", { class: "danger large", onclick: () => {
       const t = tachesDe(m.id);
@@ -450,8 +467,8 @@ function dessinerEcran() {
       h("div", { class: "bulles" },
         ...maisons().map(x => {
           const nb = tachesDe(x.id).filter(t => t.type === "ponctuelle" && !histoDe(t).length).length;
-          return h("button", { class: "bulle", style: "background:" + x.couleur, onclick: () => { onglet = "courante"; location.hash = "maison=" + x.id; } },
-            h("span", { class: "emoji" }, x.emoji), h("span", { class: "nom" }, x.nom),
+          return h("button", { class: "bulle" + (x.photo ? " photo" : ""), style: "background:" + (x.photo ? 'linear-gradient(rgba(0,0,0,.05) 40%,rgba(0,0,0,.6)),url("' + x.photo + '") center/cover,' : "") + x.couleur, onclick: () => { onglet = "courante"; location.hash = "maison=" + x.id; } },
+            !x.photo && h("span", { class: "emoji" }, x.emoji), h("span", { class: "nom" }, x.nom),
             nb > 0 && h("span", { class: "nb", title: nb + " tâche(s) à faire" }, String(nb)));
         }),
         h("button", { class: "bulle ajout", onclick: () => formMaison() }, h("span", { class: "emoji" }, "+"), h("span", { class: "nom" }, "Ajouter"))));

@@ -47,6 +47,19 @@ async function reduire(fichier) {
   } finally { URL.revokeObjectURL(url); }
 }
 
+// Photo carrée, recadrée au centre, légère (pour la bulle d'une maison)
+async function carree(fichier, taille) {
+  const url = URL.createObjectURL(fichier);
+  try {
+    const img = await charger(url);
+    const c = Math.min(img.naturalWidth, img.naturalHeight);
+    const cv = document.createElement("canvas");
+    cv.width = cv.height = Math.min(taille, c);
+    cv.getContext("2d").drawImage(img, (img.naturalWidth - c) / 2, (img.naturalHeight - c) / 2, c, c, 0, 0, cv.width, cv.height);
+    return cv.toDataURL("image/jpeg", 0.8);
+  } finally { URL.revokeObjectURL(url); }
+}
+
 function fermer() { document.querySelectorAll(".plein").forEach(e => e.remove()); }
 
 // source : fichier (appareil photo / galerie) ou image déjà enregistrée
@@ -152,7 +165,7 @@ function voir(data, actions) {
 }
 
 window.PHOTOS = {
-  annoter, voir, fermer, reduire,
+  annoter, voir, fermer, reduire, carree,
   lire: id => operation("readonly", s => s.get(id)),
   ecrire: (id, data) => operation("readwrite", s => s.put(data, id)),
   effacer: id => operation("readwrite", s => s.delete(id))
